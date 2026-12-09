@@ -13,7 +13,7 @@
 Name:           systemd
 Url:            http://www.freedesktop.org/wiki/Software/systemd
 Version:        239
-Release:        82%{?dist}.20
+Release:        82%{?dist}.21
 # For a breakdown of the licensing, see README
 License:        LGPLv2+ and MIT and GPLv2+
 Summary:        System and Service Manager
@@ -1136,6 +1136,8 @@ Patch1083: 1083-pager-also-check-for-SUDO_UID.patch
 Patch1084: 1084-user-sessions-do-not-remove-etc-nologin.patch
 Patch1085: 1085-core-allow-manager_serialize-to-fail-correctly.patch
 Patch1086: 1086-journal-recover-iteration-over-vacuumed-files-43649.patch
+Patch1087: 1087-journal-refactor-out-loop-that-processes-deferred-cl.patch
+Patch1088: 1088-journal-do-not-rotate-unrelated-journal-files-when-f.patch
 
 %ifarch %{ix86} x86_64 aarch64
 %global have_gnu_efi 1
@@ -1762,6 +1764,10 @@ fi
 %files tests -f .file-list-tests
 
 %changelog
+* Mon Nov 09 2026 systemd maintenance team <systemd-maint@redhat.com> - 239-82.21
+- journal: refactor out loop that processes deferred closes into its own function (RHEL-19787)
+- journal: do not rotate unrelated journal files when full or corrupted (RHEL-19787)
+
 * Thu Sep 24 2026 systemd maintenance team <systemd-maint@redhat.com> - 239-82.20
 - journal: recover iteration over vacuumed files (#43649) (RHEL-85054)
 

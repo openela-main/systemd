@@ -1,0 +1,50 @@
+From 2d6689c0a40fa266d6aff4a219d1ad0a5d419df7 Mon Sep 17 00:00:00 2001
+From: Lennart Poettering <lennart@poettering.net>
+Date: Thu, 25 Oct 2018 17:42:30 +0200
+Subject: [PATCH] journal: refactor out loop that processes deferred closes
+ into its own function
+
+(cherry picked from commit f760d8a858ca4462ce92d5aab3de78af8b62b058)
+
+Related: RHEL-19787
+---
+ src/journal/journald-server.c | 19 +++++++++++++------
+ 1 file changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/src/journal/journald-server.c b/src/journal/journald-server.c
+index 1e00e4b4bd..08f8bc8428 100644
+--- a/src/journal/journald-server.c
++++ b/src/journal/journald-server.c
+@@ -460,6 +460,18 @@ static int do_rotate(
+         return r;
+ }
+ 
++static void server_process_deferred_closes(Server *s) {
++        JournalFile *f;
++        Iterator i;
++
++        /* Perform any deferred closes which aren't still offlining. */
++        SET_FOREACH(f, s->deferred_closes, i)
++                if (!journal_file_is_offlining(f)) {
++                        (void) set_remove(s->deferred_closes, f);
++                        (void) journal_file_close(f);
++                }
++}
++
+ void server_rotate(Server *s) {
+         JournalFile *f;
+         void *k;
+@@ -480,12 +492,7 @@ void server_rotate(Server *s) {
+                         ordered_hashmap_remove(s->user_journals, k);
+         }
+ 
+-        /* Perform any deferred closes which aren't still offlining. */
+-        SET_FOREACH(f, s->deferred_closes, i)
+-                if (!journal_file_is_offlining(f)) {
+-                        (void) set_remove(s->deferred_closes, f);
+-                        (void) journal_file_close(f);
+-                }
++        server_process_deferred_closes(s);
+ }
+ 
+ void server_sync(Server *s) {
