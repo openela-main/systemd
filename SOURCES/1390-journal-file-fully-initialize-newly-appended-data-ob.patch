@@ -1,0 +1,90 @@
+From 4f1b5e7211041cf338d2b79fe9faacb1975a84b5 Mon Sep 17 00:00:00 2001
+From: Lennart Poettering <lennart@amutable.com>
+Date: Mon, 7 Dec 2026 14:43:06 +0100
+Subject: [PATCH] journal-file: fully initialize newly appended data objects
+
+journal_file_link_data() resets all link/index fields of a freshly
+appended data object, except for the two fields only found in compact
+mode journal files: tail_entry_array_offset and
+tail_entry_array_n_entries. Since appended objects might be placed on
+top of space that was previously used as scratch space by the
+compressor (when the preceding data object was compressed, and thus
+shrunk after the fact), these fields might hence end up being
+initialized with garbage. Initialize them properly too.
+
+Moreover, zero out the slack after the compressed payload, so that
+whatever object is appended next is placed in clean space.
+
+Finally, add a safety check to link_entry_into_array(), refusing
+to append to an entry array chain if the index we are supposed to
+write to after allocating a new entry array is not the very first
+item of the new array.
+
+Similarly, explicitly initialize the next_entry_array_offset field of
+newly allocated entry arrays.
+
+Backport: Adapt to the local compression path and initialize the array before
+the optional journal_file_hmac_put_object() call.
+
+(cherry picked from commit 88e7fc580e8d56a86eb0121d0f1069c9ff459a47)
+
+Resolves: RHEL-336848
+---
+ src/libsystemd/sd-journal/journal-file.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/src/libsystemd/sd-journal/journal-file.c b/src/libsystemd/sd-journal/journal-file.c
+index 3ac6abef1d..74afd68d67 100644
+--- a/src/libsystemd/sd-journal/journal-file.c
++++ b/src/libsystemd/sd-journal/journal-file.c
+@@ -1291,6 +1291,10 @@ static int journal_file_link_data(
+         o->data.next_hash_offset = o->data.next_field_offset = 0;
+         o->data.entry_offset = o->data.entry_array_offset = 0;
+         o->data.n_entries = 0;
++        if (JOURNAL_HEADER_COMPACT(f->header)) {
++                o->data.compact.tail_entry_array_offset = 0;
++                o->data.compact.tail_entry_array_n_entries = 0;
++        }
+ 
+         h = hash % m;
+         p = le64toh(f->data_hash_table[h].tail_hash_offset);
+@@ -1704,6 +1708,13 @@ static int journal_file_append_data(
+         c = maybe_compress_payload(f, journal_file_data_payload_field(f, o), data, size, &rsize);
+ 
+         if (c != COMPRESSION_NONE) {
++                assert(rsize < size);
++
++                /* The compressor might have used the rest of the output buffer as scratch space. The next
++                 * object will be placed right after the compressed payload, i.e. into this space, hence
++                 * make sure we don't leave anything behind there. */
++                memzero(journal_file_data_payload_field(f, o) + rsize, size - rsize);
++
+                 o->object.size = htole64(journal_file_data_payload_offset(f) + rsize);
+                 o->object.flags |= COMPRESSION_TO_OBJECT_FLAG(c);
+         } else
+@@ -1946,6 +1957,14 @@ static int link_entry_into_array(
+                 a = le64toh(o->entry_array.next_entry_array_offset);
+         }
+ 
++        /* If we get here, all existing entry arrays are fully used, hence the index we write to in the
++         * new array must be the first one. If it isn't, the index fields are corrupted, and we'd write
++         * beyond the array we are about to allocate. */
++        if (i != 0)
++                return log_debug_errno(SYNTHETIC_ERRNO(EBADMSG),
++                                       "Entry array index %" PRIu64 " is %" PRIu64 " items beyond end of entry array chain, refusing.",
++                                       tidx ? (uint64_t) le32toh(*tidx) : hidx, i);
++
+         if (hidx > n)
+                 n = (hidx+1) * 2;
+         else
+@@ -1960,6 +1979,10 @@ static int link_entry_into_array(
+         if (r < 0)
+                 return r;
+ 
++        /* journal_file_append_object() does not initialize the object payload, hence make sure we don't
++         * follow any garbage left in the space we just allocated. */
++        o->entry_array.next_entry_array_offset = 0;
++
+ #if HAVE_GCRYPT
+         r = journal_file_hmac_put_object(f, OBJECT_ENTRY_ARRAY, o, q);
+         if (r < 0)

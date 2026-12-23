@@ -1,0 +1,83 @@
+From ae0c03405324ec16692a6c7ce8ad348c48c166e5 Mon Sep 17 00:00:00 2001
+From: TristanInSec <tristan.mtn@gmail.com>
+Date: Tue, 19 May 2026 17:33:06 -0400
+Subject: [PATCH] sd-bus: add depth limit to message_skip_fields() to prevent
+ stack overflow
+
+message_skip_fields() recurses for each nested variant ('v') type in
+D-Bus message header fields. A crafted message with deeply nested
+variants (e.g., a variant containing a variant containing a variant...)
+causes unbounded stack growth, leading to stack overflow and crash.
+
+Add a depth parameter that increments on each recursive call and
+rejects messages exceeding BUS_CONTAINER_DEPTH with -EBADMSG. This
+matches the existing depth limits enforced elsewhere in the sd-bus
+message processing (e.g., bus_message_enter_container).
+
+(cherry picked from commit 9b21738498affe2b7ec477be1b55e79a052d852f)
+
+Resolves: RHEL-334744
+---
+ src/libsystemd/sd-bus/bus-message.c | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/src/libsystemd/sd-bus/bus-message.c b/src/libsystemd/sd-bus/bus-message.c
+index c51af56dda..6fd8c25f02 100644
+--- a/src/libsystemd/sd-bus/bus-message.c
++++ b/src/libsystemd/sd-bus/bus-message.c
+@@ -3865,7 +3865,8 @@ static int message_skip_fields(
+                 sd_bus_message *m,
+                 size_t *ri,
+                 uint32_t array_size,
+-                const char **signature) {
++                const char **signature,
++                unsigned depth) {
+ 
+         size_t original_index;
+         int r;
+@@ -3874,6 +3875,9 @@ static int message_skip_fields(
+         assert(ri);
+         assert(signature);
+ 
++        if (depth >= BUS_CONTAINER_DEPTH)
++                return log_debug_errno(SYNTHETIC_ERRNO(EBADMSG), "Maximum container nesting depth reached, refusing.");
++
+         original_index = *ri;
+ 
+         for (;;) {
+@@ -3954,7 +3958,7 @@ static int message_skip_fields(
+                                 if (r < 0)
+                                         return r;
+ 
+-                                r = message_skip_fields(m, ri, nas, (const char**) &s);
++                                r = message_skip_fields(m, ri, nas, (const char**) &s, depth + 1);
+                                 if (r < 0)
+                                         return r;
+                         }
+@@ -3968,7 +3972,7 @@ static int message_skip_fields(
+                         if (r < 0)
+                                 return r;
+ 
+-                        r = message_skip_fields(m, ri, UINT32_MAX, (const char**) &s);
++                        r = message_skip_fields(m, ri, UINT32_MAX, (const char**) &s, depth + 1);
+                         if (r < 0)
+                                 return r;
+ 
+@@ -3986,7 +3990,7 @@ static int message_skip_fields(
+                                 strncpy(sig, *signature + 1, l);
+                                 sig[l] = '\0';
+ 
+-                                r = message_skip_fields(m, ri, UINT32_MAX, (const char**) &s);
++                                r = message_skip_fields(m, ri, UINT32_MAX, (const char**) &s, depth + 1);
+                                 if (r < 0)
+                                         return r;
+                         }
+@@ -4159,7 +4163,7 @@ static int message_parse_fields(sd_bus_message *m) {
+                         break;
+ 
+                 default:
+-                        r = message_skip_fields(m, &ri, UINT32_MAX, (const char **) &signature);
++                        r = message_skip_fields(m, &ri, UINT32_MAX, (const char **) &signature, 0);
+                 }
+                 if (r < 0)
+                         return r;

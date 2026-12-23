@@ -1,0 +1,51 @@
+From b09316fd0b0508e0f39fd207e5a5932af2e7258e Mon Sep 17 00:00:00 2001
+From: Siteshwar Vashisht <svashisht@redhat.com>
+Date: Tue, 10 Nov 2026 14:03:02 +0100
+Subject: [PATCH] core: ignore `needs-restart` if unit is not active
+
+... or activating.
+
+(cherry picked from commit f273bcec358d80f6b2c1fba3dc8b0b2541924daf)
+
+Resolves: RHEL-310002
+---
+ src/core/dbus-unit.c       | 7 +++++++
+ test/units/testsuite-26.sh | 7 +++++++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/src/core/dbus-unit.c b/src/core/dbus-unit.c
+index c9104308ca..43f85c2038 100644
+--- a/src/core/dbus-unit.c
++++ b/src/core/dbus-unit.c
+@@ -1989,6 +1989,13 @@ static int bus_unit_set_live_property(
+                         return sd_bus_error_set(error, BUS_ERROR_BAD_UNIT_SETTING, "Bad marker syntax.");
+ 
+                 if (!UNIT_WRITE_FLAGS_NOOP(flags)) {
++                        /* If the unit is not active or activating, setting needs-restart should be noop. */
++                        if (FLAGS_SET(settings, 1u << UNIT_MARKER_NEEDS_RESTART) &&
++                            !UNIT_IS_ACTIVE_OR_ACTIVATING(unit_active_state(u))) {
++                                log_unit_debug(u, "Ignoring needs-restart marker: unit is not active.");
++                                settings &= ~(1u << UNIT_MARKER_NEEDS_RESTART);
++                        }
++
+                         if (some_absolute)
+                                 u->markers = settings;
+                         else
+diff --git a/test/units/testsuite-26.sh b/test/units/testsuite-26.sh
+index 340e02a561..f3432e0599 100755
+--- a/test/units/testsuite-26.sh
++++ b/test/units/testsuite-26.sh
+@@ -227,6 +227,13 @@ systemctl show -P Markers "$UNIT_NAME" | grep needs-restart
+ systemctl reload-or-restart --marked
+ (! systemctl show -P Markers "$UNIT_NAME" | grep needs-restart)
+ 
++# needs-restart should be silently ignored on inactive units (D-Bus)
++systemctl stop "$UNIT_NAME"
++systemctl set-property "$UNIT_NAME" "Markers=needs-restart"
++(! systemctl show -P Markers "$UNIT_NAME" | grep needs-restart)
++systemctl set-property "$UNIT_NAME" "Markers=+needs-restart"
++(! systemctl show -P Markers "$UNIT_NAME" | grep needs-restart)
++
+ # --dry-run with destructive verbs
+ # kexec is skipped intentionally, as it requires a bit more involved setup
+ VERBS=(

@@ -1,0 +1,191 @@
+From f00f7a691529e4d4062db4e19bd1f83bd59d0bb5 Mon Sep 17 00:00:00 2001
+From: Michal Sekletar <msekleta@redhat.com>
+Date: Thu, 3 Dec 2026 20:34:24 +0100
+Subject: [PATCH] sd-bus: skip structs in unknown header fields
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+message_skip_fields() compared the signature character against
+SD_BUS_TYPE_STRUCT and SD_BUS_TYPE_DICT_ENTRY, i.e. 'r' and 'e', which
+never appear in a signature: structs and dict entries start with '('
+and '{'. The branch was thus never taken, and messages carrying structs
+in unknown header fields were refused with EBADMSG. The branch also
+copied the closing bracket and the character following it into the
+signature of the contents, and did not skip the padding to the 8-byte
+boundary that structs are aligned to.
+
+Match on the brackets instead, and process the members inline: skip
+the alignment padding at the opening bracket and step over the closing
+one. The signature is validated before we get here, so the brackets
+are balanced, and no recursion or copy of the signature is needed.
+
+Dict entries are only valid as array elements. Arrays are skipped as
+a whole, without descending into the elements, so arrays of dict
+entries are handled already, and a dict entry seen here is a bare one.
+Continue to refuse those, like the body parser does.
+
+Co-authored-by: Zbigniew Jędrzejewski-Szmek <zbyszek@amutable.com>
+(cherry picked from commit 68284c1338f5d780884155379ca47a269b4a08a7)
+
+Resolves: RHEL-334744
+---
+ src/libsystemd/sd-bus/bus-message.c      | 23 +++---
+ src/libsystemd/sd-bus/test-bus-marshal.c | 98 ++++++++++++++++++++++++
+ 2 files changed, 107 insertions(+), 14 deletions(-)
+
+diff --git a/src/libsystemd/sd-bus/bus-message.c b/src/libsystemd/sd-bus/bus-message.c
+index 3dc83bec82..979c2f4eba 100644
+--- a/src/libsystemd/sd-bus/bus-message.c
++++ b/src/libsystemd/sd-bus/bus-message.c
+@@ -3972,25 +3972,20 @@ static int message_skip_fields(
+ 
+                         (*signature)++;
+ 
+-                } else if (IN_SET(t, SD_BUS_TYPE_STRUCT, SD_BUS_TYPE_DICT_ENTRY)) {
++                } else if (t == SD_BUS_TYPE_STRUCT_BEGIN) {
+ 
+-                        r = signature_element_length(*signature, &l);
++                        /* The signature was validated before we got here, hence the brackets are
++                         * balanced and we can process the members inline: skip the padding to the
++                         * struct alignment here, and the closing bracket when we get to it. */
++                        r = message_peek_fields(m, ri, 8, /* nbytes= */ 0, /* ret= */ NULL);
+                         if (r < 0)
+                                 return r;
+ 
+-                        assert(l >= 2);
+-                        {
+-                                char sig[l + 1], *s = sig;
+-                                strncpy(sig, *signature + 1, l);
+-                                sig[l] = '\0';
+-
+-                                r = message_skip_fields(m, ri, (const char**) &s, depth + 1);
+-                                if (r < 0)
+-                                        return r;
+-                        }
++                        (*signature)++;
+ 
+-                        *signature += l;
+-                } else
++                } else if (t == SD_BUS_TYPE_STRUCT_END)
++                        (*signature)++;
++                else
+                         return -EBADMSG;
+         }
+ }
+diff --git a/src/libsystemd/sd-bus/test-bus-marshal.c b/src/libsystemd/sd-bus/test-bus-marshal.c
+index ea60e20a0a..1be6014c9d 100644
+--- a/src/libsystemd/sd-bus/test-bus-marshal.c
++++ b/src/libsystemd/sd-bus/test-bus-marshal.c
+@@ -322,6 +322,103 @@ static void test_bus_unknown_field_array_skip(void) {
+         assert_se(parse_message_with_unknown_field(field, 50, &m) == -EBADMSG);
+ }
+ 
++static void test_bus_unknown_field_struct_skip(void) {
++        _cleanup_(sd_bus_message_unrefp) sd_bus_message *m = NULL;
++        uint8_t field[40] = {};
++        uint32_t v;
++
++        /* Unknown header fields containing structs must be skipped as a whole, so that the fields
++         * following them are parsed correctly. */
++
++        /* A struct, offsets relative to the start of the field:
++         *  0: code 0xFE, signature "(yu)"
++         *  7: padding to the 8-byte struct alignment
++         *  8: byte
++         * 12: uint32
++         * 16: end */
++        memcpy(field, (const uint8_t[]) { 0xFE, 4, '(', 'y', 'u', ')', '\0' }, 7);
++        field[8] = 0x42;
++        v = 0xdeadbeef;
++        memcpy(field + 12, &v, sizeof(v));
++
++        assert_se(parse_message_with_unknown_field(field, 16, &m) >= 0);
++        assert_se(streq(sd_bus_message_get_path(m), "/"));
++        assert_se(streq(sd_bus_message_get_member(m), "Foo"));
++        m = sd_bus_message_unref(m);
++
++        /* Non-zero padding in front of the struct must be refused */
++        field[7] = 1;
++        assert_se(parse_message_with_unknown_field(field, 16, &m) == -EBADMSG);
++
++        /* Nested structs, with a member following the inner one, offsets relative to the start of
++         * the field:
++         *  0: code 0xFE, signature "(y(yu)u)"
++         * 11: padding to the 8-byte struct alignment
++         * 16: byte
++         * 17: padding to the 8-byte struct alignment
++         * 24: byte
++         * 28: uint32
++         * 32: uint32
++         * 36: end */
++        zero(field);
++        memcpy(field, (const uint8_t[]) { 0xFE, 8, '(', 'y', '(', 'y', 'u', ')', 'u', ')', '\0' }, 11);
++        field[16] = 0x42;
++        field[24] = 0x42;
++        v = 0xdeadbeef;
++        memcpy(field + 28, &v, sizeof(v));
++        memcpy(field + 32, &v, sizeof(v));
++
++        assert_se(parse_message_with_unknown_field(field, 36, &m) >= 0);
++        assert_se(streq(sd_bus_message_get_path(m), "/"));
++        assert_se(streq(sd_bus_message_get_member(m), "Foo"));
++        m = sd_bus_message_unref(m);
++
++        /* Dict entries are only valid as array elements, a bare one must be refused. The same data
++         * is accepted with a struct signature, hence only the signature can cause the refusal.
++         * Offsets relative to the start of the field:
++         *  0: code 0xFE, signature "(su)", then "{su}"
++         *  7: padding to the 8-byte struct or dict entry alignment
++         *  8: string "a"
++         * 16: uint32
++         * 20: end */
++        zero(field);
++        memcpy(field, (const uint8_t[]) { 0xFE, 4, '(', 's', 'u', ')', '\0' }, 7);
++        v = 1;
++        memcpy(field + 8, &v, sizeof(v));
++        memcpy(field + 12, "a", 2);
++        v = 0xdeadbeef;
++        memcpy(field + 16, &v, sizeof(v));
++
++        assert_se(parse_message_with_unknown_field(field, 20, &m) >= 0);
++        m = sd_bus_message_unref(m);
++
++        field[2] = '{';
++        field[5] = '}';
++        assert_se(parse_message_with_unknown_field(field, 20, &m) == -EBADMSG);
++
++        /* The same when the bare dict entry is the contents of a nested variant:
++         *  0: code 0xFE, signature "v"
++         *  4: variant signature "(su)", then "{su}"
++         * 10: padding to the 8-byte struct or dict entry alignment
++         * 16: string "a"
++         * 24: uint32
++         * 28: end */
++        zero(field);
++        memcpy(field, (const uint8_t[]) { 0xFE, 1, 'v', '\0', 4, '(', 's', 'u', ')', '\0' }, 10);
++        v = 1;
++        memcpy(field + 16, &v, sizeof(v));
++        memcpy(field + 20, "a", 2);
++        v = 0xdeadbeef;
++        memcpy(field + 24, &v, sizeof(v));
++
++        assert_se(parse_message_with_unknown_field(field, 28, &m) >= 0);
++        m = sd_bus_message_unref(m);
++
++        field[5] = '{';
++        field[8] = '}';
++        assert_se(parse_message_with_unknown_field(field, 28, &m) == -EBADMSG);
++}
++
+ int main(int argc, char *argv[]) {
+         _cleanup_(sd_bus_message_unrefp) sd_bus_message *m = NULL, *copy = NULL;
+         int r, boolean;
+@@ -343,6 +440,7 @@ int main(int argc, char *argv[]) {
+ 
+         test_bus_nested_variant_depth_limit();
+         test_bus_unknown_field_array_skip();
++        test_bus_unknown_field_struct_skip();
+ 
+         r = sd_bus_default_user(&bus);
+         if (r < 0)

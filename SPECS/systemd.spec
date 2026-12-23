@@ -24,7 +24,7 @@
 Name:           systemd
 Url:            https://systemd.io
 Version:        252
-Release:        79%{?dist}.1
+Release:        79%{?dist}.4
 # For a breakdown of the licensing, see README
 License:        LGPLv2+ and MIT and GPLv2+
 Summary:        System and Service Manager
@@ -1469,6 +1469,14 @@ Patch1380: 1380-gpt-auto-generator-allow-disabling-auto-mounting-of-.patch
 Patch1381: 1381-gpt-auto-generator-allow-disabling-auto-mounting-of-.patch
 Patch1382: 1382-gpt-auto-generator-allow-disabling-auto-mounting-of-.patch
 Patch1383: 1383-gpt-auto-generator-allow-disabling-auto-mounting-of-.patch
+Patch1384: 1384-core-ignore-needs-restart-if-unit-is-not-active.patch
+Patch1385: 1385-sd-bus-add-depth-limit-to-message_skip_fields-to-pre.patch
+Patch1386: 1386-test-add-test-for-variant-recursion-depth-limit-in-m.patch
+Patch1387: 1387-sd-bus-skip-all-elements-of-arrays-in-unknown-header.patch
+Patch1388: 1388-sd-bus-skip-structs-in-unknown-header-fields.patch
+Patch1389: 1389-fundamental-Add-overflow-safe-math-helpers.patch
+Patch1390: 1390-journal-file-fully-initialize-newly-appended-data-ob.patch
+Patch1391: 1391-journal-file-use-overflow-safe-arithmetic-when-sizin.patch
 
 # Downstream-only patches (9000–9999)
 
@@ -2346,6 +2354,20 @@ systemd-hwdb update &>/dev/null || :
 %{_prefix}/lib/dracut/modules.d/70rhel-net-naming-sysattrs/*
 
 %changelog
+* Mon Dec 21 2026 systemd maintenance team <systemd-maint@redhat.com> - 252-79.4
+- fundamental: Add overflow-safe math helpers (RHEL-336848)
+- journal-file: fully initialize newly appended data objects (RHEL-336848)
+- journal-file: use overflow-safe arithmetic when sizing new entry arrays (RHEL-336848)
+
+* Fri Dec 18 2026 systemd maintenance team <systemd-maint@redhat.com> - 252-79.3
+- sd-bus: add depth limit to message_skip_fields() to prevent stack overflow (RHEL-334744)
+- test: add test for variant recursion depth limit in message_skip_fields() (RHEL-334744)
+- sd-bus: skip all elements of arrays in unknown header fields (RHEL-334744)
+- sd-bus: skip structs in unknown header fields (RHEL-334744)
+
+* Tue Nov 24 2026 systemd maintenance team <systemd-maint@redhat.com> - 252-79.2
+- core: ignore `needs-restart` if unit is not active (RHEL-310002)
+
 * Wed Nov 11 2026 systemd maintenance team <systemd-maint@redhat.com> - 252-79.1
 - gpt-auto-generator: also honor systemd.swap=no (RHEL-303708)
 - man: fix example for systemd.swap-extra (RHEL-303708)
