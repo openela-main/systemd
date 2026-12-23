@@ -1,0 +1,32 @@
+From cf791e9b91805de441a5a7e376981837cbb8af9b Mon Sep 17 00:00:00 2001
+From: Mike Yuan <me@yhndnzj.com>
+Date: Sat, 24 Jan 2026 18:33:05 +0100
+Subject: [PATCH] sd-event: unpoison memory returned by epoll_pwait2()
+
+Our fuzzer CI recently got bumped to Ubuntu 24.04 with
+glibc >= 2.35. Apparently msan is not happy with the new
+epoll_pwait2(), hence explicitly mark the memory region
+as initialized.
+
+Fixes #40455
+Alternative to #40463
+
+(cherry picked from commit 21ebcb5814431fad1d2e805a040ed19776f4c35b)
+
+Related: RHEL-334722
+---
+ src/libsystemd/sd-event/sd-event.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/libsystemd/sd-event/sd-event.c b/src/libsystemd/sd-event/sd-event.c
+index 83ced81667..62a9fedfbf 100644
+--- a/src/libsystemd/sd-event/sd-event.c
++++ b/src/libsystemd/sd-event/sd-event.c
+@@ -4640,6 +4640,7 @@ static int process_epoll(sd_event *e, usec_t timeout, int64_t threshold, int64_t
+                         return r;
+ 
+                 m = (size_t) r;
++                msan_unpoison(e->event_queue, m * sizeof(struct epoll_event));
+ 
+                 if (m < n_event_max)
+                         break;

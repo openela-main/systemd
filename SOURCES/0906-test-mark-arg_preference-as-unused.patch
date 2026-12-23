@@ -1,0 +1,29 @@
+From cdc69589590b0b24f1713482ed7120e81eb98949 Mon Sep 17 00:00:00 2001
+From: Frantisek Sumsal <frantisek@sumsal.cz>
+Date: Thu, 19 Nov 2026 15:34:22 +0100
+Subject: [PATCH] test: mark arg_preference as unused
+
+To appease LLVM. The variable is unused in this version of the test but
+later upstream versions put it to use. Let's mark it as unused for
+now to not introduce unnecessary churn in the code in case we to touch
+it in the future.
+
+rhel-only: ci
+Related: RHEL-310004
+---
+ src/libsystemd-network/test-ndisc-send.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/libsystemd-network/test-ndisc-send.c b/src/libsystemd-network/test-ndisc-send.c
+index 1b1b27d634..16e4c284fb 100644
+--- a/src/libsystemd-network/test-ndisc-send.c
++++ b/src/libsystemd-network/test-ndisc-send.c
+@@ -22,7 +22,7 @@ static int arg_icmp6_type = 0;
+ static union in_addr_union arg_dest = IN_ADDR_NULL;
+ static uint8_t arg_hop_limit = 0;
+ static uint8_t arg_ra_flags = 0;
+-static uint8_t arg_preference = false;
++_unused_ static uint8_t arg_preference = false;
+ static usec_t arg_lifetime = 0;
+ static usec_t arg_reachable = 0;
+ static usec_t arg_retransmit = 0;

@@ -48,7 +48,7 @@ Url:            https://systemd.io
 # Allow users to specify the version and release when building the rpm by 
 # setting the %%version_override and %%release_override macros.
 Version:        %{?version_override}%{!?version_override:257}
-Release:        33%{?dist}
+Release:        33%{?dist}.4
 
 %global stable %(c="%version"; [ "$c" = "${c#*.*}" ]; echo $?)
 
@@ -1010,6 +1010,22 @@ Patch0897: 0897-hwdb-Add-HP-EliteBook-845-G7-Fn-F11-airplane-mode-ke.patch
 Patch0898: 0898-hwdb-Make-Apple-DebugUSB-work-out-of-box.patch
 Patch0899: 0899-hwdb-mark-Razer-BlackShark-V3-Pro-as-headset.patch
 Patch0900: 0900-Update-hwdb.patch
+Patch0901: 0901-namespace-condition-drop-invalid-_const_-attributes.patch
+Patch0902: 0902-basic-dlfch-util-adjust-DLSYM_PROTOTYPE-to-avoid-iss.patch
+Patch0903: 0903-basic-assert-util-add-_unused_-annotation-to-silence.patch
+Patch0904: 0904-vmspawn-Drop-unused-arg_settings_mask.patch
+Patch0905: 0905-mtd_probe-fix-unused-variable-warning.patch
+Patch0906: 0906-test-mark-arg_preference-as-unused.patch
+Patch0907: 0907-core-ignore-needs-restart-if-unit-is-not-active.patch
+Patch0908: 0908-sd-bus-add-depth-limit-to-message_skip_fields-to-pre.patch
+Patch0909: 0909-test-add-test-for-variant-recursion-depth-limit-in-m.patch
+Patch0910: 0910-sd-bus-skip-all-elements-of-arrays-in-unknown-header.patch
+Patch0911: 0911-sd-bus-skip-structs-in-unknown-header-fields.patch
+Patch0912: 0912-sd-event-unpoison-memory-returned-by-epoll_pwait2.patch
+Patch0913: 0913-sd-event-use-FOREACH_ARRAY.patch
+Patch0914: 0914-ci-make-sure-mkosi-and-Packit-use-RHEL-10.3-spec.patch
+Patch0915: 0915-journal-file-fully-initialize-newly-appended-data-ob.patch
+Patch0916: 0916-journal-file-use-overflow-safe-arithmetic-when-sizin.patch
 
 # Downstream-only patches (9000–9999)
 %endif
@@ -1888,7 +1904,7 @@ fi
 %postun resolved
 %systemd_postun_with_restart systemd-resolved.service
 
-%pre
+%pre oomd
 getent group systemd-oom &>/dev/null || groupadd -r systemd-oom 2>&1 || :
 getent passwd systemd-oom &>/dev/null || useradd -r -l -g systemd-oom -d / -s /sbin/nologin -c "systemd Userspace OOM Killer" systemd-oom &>/dev/null || :
 
@@ -1961,6 +1977,28 @@ rm -f .file-list-*
 rm -f %{name}.lang
 
 %changelog
+* Mon Dec 21 2026 systemd maintenance team <systemd-maint@redhat.com> - 257-33.4
+- journal-file: fully initialize newly appended data objects (RHEL-336843)
+- journal-file: use overflow-safe arithmetic when sizing new entry arrays (RHEL-336843)
+
+* Fri Dec 18 2026 systemd maintenance team <systemd-maint@redhat.com> - 257-33.3
+- sd-bus: add depth limit to message_skip_fields() to prevent stack overflow (RHEL-334722)
+- test: add test for variant recursion depth limit in message_skip_fields() (RHEL-334722)
+- sd-bus: skip all elements of arrays in unknown header fields (RHEL-334722)
+- sd-bus: skip structs in unknown header fields (RHEL-334722)
+- sd-event: unpoison memory returned by epoll_pwait2() (RHEL-334722)
+- sd-event: use FOREACH_ARRAY (RHEL-334722)
+- ci: make sure mkosi and Packit use RHEL 10.3 spec (RHEL-334722)
+
+* Tue Nov 24 2026 systemd maintenance team <systemd-maint@redhat.com> - 257-33.2
+- namespace,condition: drop invalid _const_ attributes (RHEL-310004)
+- basic/dlfch-util: adjust DLSYM_PROTOTYPE to avoid issues with _const_ (RHEL-310004)
+- basic/assert-util: add _unused_ annotation to silence a warning (RHEL-310004)
+- vmspawn: Drop unused arg_settings_mask (RHEL-310004)
+- mtd_probe: fix unused variable warning (RHEL-310004)
+- test: mark arg_preference as unused (RHEL-310004)
+- core: ignore `needs-restart` if unit is not active (RHEL-310004)
+
 * Tue Aug 18 2026 systemd maintenance team <systemd-maint@redhat.com> - 257-33
 - hwdb,rules: add 82-net-auto-link-local.{hwdb,rules} to build (RHEL-72703)
 - Expand hwdb entries for additional hardware wallets (RHEL-72703)

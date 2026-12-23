@@ -1,0 +1,44 @@
+From 6039e7f241119fe88c6e14943334048996d938e9 Mon Sep 17 00:00:00 2001
+From: Yu Watanabe <watanabe.yu+github@gmail.com>
+Date: Mon, 21 Sep 2026 15:23:41 +0900
+Subject: [PATCH] namespace,condition: drop invalid _const_ attributes
+
+The _const_ attribute can be only used for functions.
+
+Fixes the following warnings on Fedora rawhide:
+```
+../src/core/namespace.h:260:75: warning: '__const__' attribute only applies to functions [-Wignored-attributes]
+  260 | char* bpf_delegate_to_string(uint64_t u, const char * (*parser)(uint64_t) _const_);
+      |                                                                           ^
+../src/basic/../fundamental/macro.h:80:32: note: expanded from macro '_const_'
+   80 | #define _const_ __attribute__((__const__))
+      |                                ^
+In file included from ../src/core/unit.c:24:
+../src/shared/condition.h:87:63: warning: '__const__' attribute only applies to functions [-Wignored-attributes]
+   87 | typedef const char* (*condition_to_string_t)(ConditionType t) _const_;
+      |                                                               ^
+../src/basic/../fundamental/macro.h:80:32: note: expanded from macro '_const_'
+   80 | #define _const_ __attribute__((__const__))
+      |                                ^
+```
+
+(cherry picked from commit e362a4efcbe7366d03f6b60959b752440fe1f69b)
+
+Related: RHEL-310004
+---
+ src/shared/condition.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/shared/condition.h b/src/shared/condition.h
+index 54cc904feb..c5a3718842 100644
+--- a/src/shared/condition.h
++++ b/src/shared/condition.h
+@@ -82,7 +82,7 @@ static inline Condition* condition_free_list(Condition *first) {
+ int condition_test(Condition *c, char **env);
+ 
+ typedef int (*condition_test_logger_t)(void *userdata, int level, int error, const char *file, int line, const char *func, const char *format, ...) _printf_(7, 8);
+-typedef const char* (*condition_to_string_t)(ConditionType t) _const_;
++typedef const char* (*condition_to_string_t)(ConditionType t);
+ bool condition_test_list(Condition *first, char **env, condition_to_string_t to_string, condition_test_logger_t logger, void *userdata);
+ 
+ void condition_dump(Condition *c, FILE *f, const char *prefix, condition_to_string_t to_string);

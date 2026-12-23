@@ -1,0 +1,41 @@
+From f8bf8b564f33b04bb2019a13ae149b8525ae0764 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Zbigniew=20J=C4=99drzejewski-Szmek?= <zbyszek@amutable.com>
+Date: Wed, 21 Oct 2026 10:05:05 +0200
+Subject: [PATCH] basic/assert-util: add _unused_ annotation to silence a
+ warning
+
+clang-23.1.3-1.fc45.x86_64 says:
+[18/2253] Compiling C object src/basic/libbasic.a.p/assert-util.c.o
+../src/basic/assert-util.c:13:21: warning: variable 'log_abort_msg' set but not used [-Wunused-but-set-global]
+   13 | static char _used_ *log_abort_msg = NULL;
+      |                     ^
+1 warning generated.
+
+The variable is intended to be used from outside of the program, so
+annotate it appropriately. Also add an explanatory message.
+
+(cherry picked from commit aac30c4f7843ebf60862f3c0273470c768d7c3ac)
+
+Related: RHEL-310004
+---
+ src/basic/log.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/basic/log.c b/src/basic/log.c
+index ec6f22cba7..1368688c2d 100644
+--- a/src/basic/log.c
++++ b/src/basic/log.c
+@@ -78,9 +78,10 @@ static bool open_when_needed = false;
+ static bool prohibit_ipc = false;
+ static bool assert_return_is_critical = BUILD_MODE_DEVELOPER;
+ 
+-/* Akin to glibc's __abort_msg; which is private and we hence cannot
+- * use here. */
+-static char *log_abort_msg = NULL;
++/* Akin to glibc's __abort_msg; which is private and we hence cannot use here. If an abort happened, this
++ * will contain a pointer to the formatted error message. Debuggers, core dump analyzers, and post-mortem
++ * analysis tools can extract the cause of a crash from the program core dump. */
++static char _used_ _unused_ *log_abort_msg = NULL;
+ 
+ typedef struct LogContext {
+         unsigned n_ref;
